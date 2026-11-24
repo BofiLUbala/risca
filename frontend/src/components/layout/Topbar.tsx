@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Bell, Globe2, Menu, Search } from 'lucide-react';
-import { api } from '@/lib/api';
+import useSWR, { mutate as globalMutate } from 'swr';
+import { fetcher } from '@/lib/api';
+import { getSocket } from '@/lib/socket';
+import { NOTIFICATIONS_KEY, NOTIFICATION_COUNT_KEY } from '@/lib/notifications';
 import { useAuth } from '@/lib/auth-context';
 import { ROLE_LABEL } from '@/lib/roles';
 import { Avatar } from '@/components/ui/Avatar';
@@ -54,23 +57,32 @@ function useToday() {
 
 export function Topbar({ title, onMenu }: { title?: string; onMenu: () => void }) {
   const { user } = useAuth();
-  const [unread, setUnread] = useState(0);
   const today = useToday();
 
+  // Compteur partagé (clé SWR) : la page Notifications le met à jour dès qu’une notification est lue.
+  const { data: count } = useSWR<{ unread: number }>(user ? NOTIFICATION_COUNT_KEY : null, fetcher, {
+    refreshInterval: 60000,
+    revalidateOnFocus: true,
+  });
+  const unread = count?.unread ?? 0;
+
+  // Cloche en direct : le serveur émet « notification:new » dans la salle personnelle de
+  // chaque destinataire. On relit le compteur et la liste, ouverte ou non.
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      api
-        .get<{ unread: number }>('/notifications/count')
-        .then((r) => alive && setUnread(r.unread))
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 45000);
-    return () => {
-      alive = false;
-      clearInterval(t);
+    if (!user) return;
+    const socket = getSocket();
+    const onNew = () => {
+      void globalMutate(NOTIFICATION_COUNT_KEY);
+      void globalMutate(NOTIFICATIONS_KEY);
     };
-  }, []);
+    socket.on('notification:new', onNew);
+    // Au retour du réseau, les notifications arrivées pendant la coupure sont relues.
+    socket.on('connect', onNew);
+    return () => {
+      socket.off('notification:new', onNew);
+      socket.off('connect', onNew);
+    };
+  }, [user?.id]);
 
   const country = user?.country;
 

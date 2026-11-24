@@ -29,6 +29,16 @@
       }
     },
     {
+      "name": "risac-api-notif",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "backend", "run", "start"],
+      "port": 4000,
+      "env": {
+        "DATABASE_URL": "postgresql://risac:risac_dev_pwd@localhost:5444/risac_notif?schema=public",
+        "MAIL_ECHO_OTP": "true"
+      }
+    },
+    {
       "name": "risac-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],

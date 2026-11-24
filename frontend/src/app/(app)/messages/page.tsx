@@ -50,6 +50,12 @@ export default function MessagesPage() {
   const [searching, setSearching] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  // Lien d’une notification (/messages?canal=<id>) : on ouvre directement la conversation.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('canal');
+    if (wanted) setActiveId(wanted);
+  }, []);
+
   const active = channels?.find((c) => c.id === activeId) ?? null;
   const pinned = messages.filter((m) => m.pinned && !m.hidden);
 

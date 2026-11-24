@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
+  OnGatewayInit,
   MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -13,13 +14,14 @@ import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ChannelsService } from './channels.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { RealtimeService } from '../../common/services/realtime.service';
 
 /**
  * Messagerie en temps reel (section 13, Socket.io).
  * Presence des utilisateurs connectes pour le tableau de bord Super Admin.
  */
 @WebSocketGateway({ cors: { origin: true, credentials: true }, namespace: '/ws' })
-export class ChannelsGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChannelsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger('ChannelsGateway');
 
@@ -30,7 +32,13 @@ export class ChannelsGateway implements OnGatewayConnection, OnGatewayDisconnect
     private jwt: JwtService,
     private prisma: PrismaService,
     private channels: ChannelsService,
+    private realtime: RealtimeService,
   ) {}
+
+  /** Les services metier (notifications, messages) emettent a travers ce serveur. */
+  afterInit(server: Server) {
+    this.realtime.attach(server);
+  }
 
   private async authenticate(client: Socket): Promise<AuthUser | null> {
     const token =
@@ -112,13 +120,12 @@ export class ChannelsGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { channelId: string; content: string; attachments?: string[] },
   ) {
     const user = client.data.user as AuthUser;
-    const message = await this.channels.send(
+    // La diffusion aux membres (message:new) est faite par ChannelsService.send.
+    return this.channels.send(
       body.channelId,
       { content: body.content, attachments: body.attachments },
       user,
     );
-    this.server.to(`channel:${body.channelId}`).emit('message:new', message);
-    return message;
   }
 
   @SubscribeMessage('message:read')

@@ -15,6 +15,7 @@ import { authenticator } from 'otplib';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
 import { MailerService } from '../../common/services/mailer.service';
+import { NotificationsService } from '../../common/services/notifications.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { canInviteRole } from '../../common/hierarchy';
 import { deviceLabel } from '../../common/device';
@@ -66,6 +67,7 @@ export class AuthService {
     private jwt: JwtService,
     private audit: AuditService,
     private mailer: MailerService,
+    private notifications: NotificationsService,
   ) {}
 
   private hashOtp(userId: string, otp: string): string {
@@ -676,6 +678,26 @@ export class AuthService {
       entityType: 'User',
       entityId: user.id,
     });
+
+    // La personne qui a invite apprend que le compte est actif : elle peut alors lui confier
+    // des enfants, une structure ou un canal. Le nouveau compte trouve un mot d'accueil dans sa cloche.
+    await this.notifications.notify({
+      userId: user.id,
+      title: 'Bienvenue sur RISAC',
+      body: 'Votre compte est actif. Vos notifications apparaîtront ici.',
+      link: '/tableau-de-bord',
+      silent: true,
+      metadata: { type: 'ACCOUNT_ACTIVATED' },
+    });
+    if (user.invitedById && user.invitedById !== user.id) {
+      await this.notifications.notify({
+        userId: user.invitedById,
+        title: 'Invitation acceptée',
+        body: `${user.firstName} ${user.lastName} a activé son compte (${user.role}).`,
+        link: '/utilisateurs',
+        metadata: { userId: user.id, type: 'INVITATION_ACCEPTED' },
+      });
+    }
 
     const tokens = await this.issueTokens(updated);
     return {

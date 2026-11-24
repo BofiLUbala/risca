@@ -7,10 +7,11 @@ import { SettingsService } from './services/settings.service';
 import { MailerService } from './services/mailer.service';
 import { PushService } from './services/push.service';
 import { BackupService } from './services/backup.service';
+import { RealtimeService } from './services/realtime.service';
 
 @Global()
 @Module({
-  providers: [ScopeService, AuditService, ContentSafetyService, NotificationsService, SettingsService, MailerService, PushService, BackupService],
-  exports: [ScopeService, AuditService, ContentSafetyService, NotificationsService, SettingsService, MailerService, PushService, BackupService],
+  providers: [ScopeService, AuditService, ContentSafetyService, NotificationsService, SettingsService, MailerService, PushService, BackupService, RealtimeService],
+  exports: [ScopeService, AuditService, ContentSafetyService, NotificationsService, SettingsService, MailerService, PushService, BackupService, RealtimeService],
 })
 export class CommonModule {}

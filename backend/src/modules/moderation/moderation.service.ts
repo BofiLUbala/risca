@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ReportStatus, ReportTargetType, Role, TicketCategory, TicketStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -176,6 +176,11 @@ export class ModerationService {
   }
 
   async respondTicket(id: string, message: string, user: AuthUser) {
+    // Sans texte, la réponse était enregistrée vide puis l'envoi plantait avant la notification :
+    // l'autre partie ne recevait rien et le ticket gardait une ligne vide.
+    if (typeof message !== 'string' || !message.trim()) {
+      throw new BadRequestException('La réponse ne peut pas être vide');
+    }
     const ticket = await this.getTicket(id, user);
     const responses = [
       ...((ticket.responses as any[]) ?? []),

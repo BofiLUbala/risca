@@ -334,6 +334,19 @@ export class PostsService {
     });
     await this.prisma.post.update({ where: { id: postId }, data: { commentCount: { increment: 1 } } });
 
+    // L'auteur de la publication est prevenu qu'on lui repond.
+    if (post.authorId !== user.id) {
+      const who = `${comment.author.firstName} ${comment.author.lastName}`.trim();
+      await this.notifications.notify({
+        userId: post.authorId,
+        title: 'Nouveau commentaire sur votre publication',
+        body: `${who} : ${content.slice(0, 120)}`,
+        link: `/communication/${postId}`,
+        sensitive: !!post.childId,
+        metadata: { postId, commentId: comment.id, type: 'POST_COMMENT' },
+      });
+    }
+
     return comment;
   }
 

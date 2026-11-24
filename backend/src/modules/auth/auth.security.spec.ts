@@ -17,7 +17,7 @@ describe('AuthService : remises à zéro de « Sécurité des accès »', () => 
       user: { update: jest.fn() },
     };
     audit = { log: jest.fn() };
-    service = new AuthService(prisma, {} as any, audit as any, {} as any);
+    service = new AuthService(prisma, {} as any, audit as any, {} as any, { notify: jest.fn() } as any);
   });
 
   afterEach(() => {

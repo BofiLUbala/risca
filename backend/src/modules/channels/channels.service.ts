@@ -1,10 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ChannelType, Role } from '@prisma/client';
+import { ChannelType, NotificationKind, Role } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
 import { ContentSafetyService } from '../../common/services/content-safety.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { PushService } from '../../common/services/push.service';
+import { NotificationsService } from '../../common/services/notifications.service';
+import { RealtimeService } from '../../common/services/realtime.service';
 
 /** Canaux de messagerie (section 9). */
 @Injectable()
@@ -13,8 +14,33 @@ export class ChannelsService {
     private prisma: PrismaService,
     private audit: AuditService,
     private safety: ContentSafetyService,
-    private push: PushService,
+    private notifications: NotificationsService,
+    private realtime: RealtimeService,
   ) {}
+
+  /** Cle du fil regroupe dans la cloche : une notification non lue par canal et par personne. */
+  static threadKey(channelId: string) {
+    return `channel:${channelId}`;
+  }
+
+  /** Les membres connectes rejoignent la salle du canal et sont prevenus de leur ajout. */
+  private async welcomeMembers(
+    channel: { id: string; name: string; type: ChannelType; childId: string | null },
+    userIds: string[],
+    actorId: string,
+  ) {
+    this.realtime.joinUsersTo([...new Set([...userIds, actorId])], RealtimeService.channelRoom(channel.id));
+    const ids = [...new Set(userIds)].filter((id) => id && id !== actorId);
+    if (!ids.length) return;
+    await this.notifications.notifyMany(ids, {
+      kind: NotificationKind.INFO,
+      title: 'Nouveau canal de discussion',
+      body: `Vous avez été ajouté au canal « ${channel.name} ».`,
+      link: `/messages?canal=${channel.id}`,
+      sensitive: channel.type === ChannelType.DONOR_AMBASSADOR || !!channel.childId,
+      metadata: { channelId: channel.id },
+    });
+  }
 
   private isModerator(role: string): boolean {
     return role === Role.SUPER_ADMIN || role === Role.MODERATOR;
@@ -154,35 +180,50 @@ export class ChannelsService {
       },
     });
 
-    // Les autres membres reçoivent une notification sur leur ordinateur et leur téléphone, application fermée.
-    // Push seul : un message de discussion ne doit pas remplir la cloche de notifications.
-    void this.pushNewMessage(channel, message);
+    const members = await this.prisma.channelMember.findMany({
+      where: { channelId },
+      select: { userId: true },
+    });
+
+    // Diffusion en direct : salle du canal ET salle personnelle de chaque membre. Un membre
+    // ajoute apres l'ouverture de son socket n'est pas dans la salle du canal ; sa salle
+    // personnelle le rattrape. Socket.io n'envoie qu'une fois a un socket present dans les deux.
+    this.realtime.emit(
+      [RealtimeService.channelRoom(channelId), ...members.map((m) => RealtimeService.userRoom(m.userId))],
+      'message:new',
+      message,
+    );
+
+    // Les autres membres sont prevenus : cloche (un fil par canal, mis a jour a chaque message)
+    // et push sur l'ordinateur et le telephone, application fermee.
+    // Attendu (et non lance en arriere-plan) : deux messages rapproches mettent a jour le meme
+    // fil dans l'ordre, au lieu de creer deux notifications. Une erreur n'annule pas l'envoi.
+    await this.notifyNewMessage(
+      channel,
+      message,
+      members.map((m) => m.userId).filter((id) => id !== user.id),
+    ).catch(() => undefined);
 
     return message;
   }
 
-  private async pushNewMessage(
+  private async notifyNewMessage(
     channel: { id: string; name: string; type: ChannelType; childId: string | null },
-    message: { authorId: string; content: string; author: { firstName: string; lastName: string } },
+    message: { content: string; author: { firstName: string; lastName: string } },
+    recipients: string[],
   ) {
-    try {
-      const members = await this.prisma.channelMember.findMany({
-        where: { channelId: channel.id, userId: { not: message.authorId } },
-        select: { userId: true },
-      });
-      if (!members.length) return;
-      const author = `${message.author.firstName} ${message.author.lastName}`.trim();
-      await this.push.sendToUsers(members.map((m) => m.userId), {
-        title: channel.name,
-        body: `${author} : ${message.content.slice(0, 100) || 'Pièce jointe'}`,
-        link: '/messages',
-        kind: 'INFO' as any,
-        // Un canal lié à un enfant (parrainage) reste neutre sur un écran verrouillé.
-        sensitive: channel.type === ChannelType.DONOR_AMBASSADOR || !!channel.childId,
-      });
-    } catch {
-      /* le push ne doit jamais faire échouer l'envoi du message */
-    }
+    if (!recipients.length) return;
+    const author = `${message.author.firstName} ${message.author.lastName}`.trim();
+    const text = message.content?.trim() ? message.content.slice(0, 100) : 'Pièce jointe';
+    await this.notifications.upsertThread(recipients, ChannelsService.threadKey(channel.id), {
+      kind: NotificationKind.INFO,
+      title: channel.name,
+      body: `${author} : ${text}`,
+      link: `/messages?canal=${channel.id}`,
+      // Un canal lie a un enfant (parrainage) reste neutre sur un ecran verrouille.
+      sensitive: channel.type === ChannelType.DONOR_AMBASSADOR || !!channel.childId,
+      metadata: { channelId: channel.id },
+    });
   }
 
   /**
@@ -211,6 +252,14 @@ export class ChannelsService {
         data: { readBy: { set: [...m.readBy, user.id] } },
       });
     }
+
+    // Les notifications du canal (fil des messages, ajout au canal) sont lues avec la conversation.
+    await this.prisma.notification
+      .updateMany({
+        where: { userId: user.id, read: false, metadata: { path: ['channelId'], equals: channelId } },
+        data: { read: true },
+      })
+      .catch(() => null);
 
     return { success: true, marked: unread.length };
   }
@@ -299,6 +348,8 @@ export class ChannelsService {
       },
     });
 
+    await this.welcomeMembers(channel, [user.id, assignment.ambassadorId], user.id);
+
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,
@@ -338,6 +389,8 @@ export class ChannelsService {
       include: { members: true },
     });
 
+    await this.welcomeMembers(channel, channel.members.map((m) => m.userId), user.id);
+
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,
@@ -355,11 +408,19 @@ export class ChannelsService {
     if (!allowed.includes(user.role as Role)) {
       throw new ForbiddenException('Votre rôle ne permet pas de gérer les membres');
     }
-    return this.prisma.channelMember.upsert({
+    const channel = await this.prisma.channel.findUnique({ where: { id: channelId } });
+    if (!channel) throw new NotFoundException('Canal introuvable');
+    const already = await this.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId, userId } },
+      select: { id: true },
+    });
+    const member = await this.prisma.channelMember.upsert({
       where: { channelId_userId: { channelId, userId } },
       update: { canWrite },
       create: { channelId, userId, canWrite },
     });
+    if (!already) await this.welcomeMembers(channel, [userId], user.id);
+    return member;
   }
 
   async removeMember(channelId: string, userId: string, user: AuthUser) {
@@ -368,6 +429,7 @@ export class ChannelsService {
       throw new ForbiddenException('Votre rôle ne permet pas de gérer les membres');
     }
     await this.prisma.channelMember.deleteMany({ where: { channelId, userId } });
+    this.realtime.leaveUsersFrom([userId], RealtimeService.channelRoom(channelId));
     return { success: true };
   }
 

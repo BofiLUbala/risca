@@ -1,7 +1,9 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { confirmAction } from '../../src/lib/dialog';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { getSocket } from '../../src/lib/socket';
 import useSWR from 'swr';
 import { fetcher } from '../../src/lib/api';
 import { ROLE_LABEL, useAuth } from '../../src/lib/auth';
@@ -15,7 +17,32 @@ import { Tr } from '../../src/lib/i18n/dynamic';
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const { data: notifications } = useSWR<any[]>('/notifications', fetcher);
+  const { data: notifications, mutate } = useSWR<any[]>(user ? '/notifications' : null, fetcher, {
+    refreshInterval: 60000,
+  });
+
+  // Relue à chaque retour sur l’onglet, et en direct : le serveur émet « notification:new »
+  // dans la salle personnelle de la personne connectée.
+  useFocusEffect(
+    useCallback(() => {
+      void mutate();
+    }, [mutate]),
+  );
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    const onNew = () => void mutate();
+    let off = () => {};
+    getSocket().then((socket) => {
+      if (!alive) return;
+      socket.on('notification:new', onNew);
+      off = () => socket.off('notification:new', onNew);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [user?.id, mutate]);
 
   if (!user) return null;
 

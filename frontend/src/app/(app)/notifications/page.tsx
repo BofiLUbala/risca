@@ -1,6 +1,6 @@
 'use client';
 
-import useSWR from 'swr';
+import useSWR, { mutate as globalMutate } from 'swr';
 import Link from 'next/link';
 import { Bell, CheckCheck } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
@@ -10,18 +10,21 @@ import { SkeletonList } from '@/components/ui/Loading';
 import { relative } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { Tr } from '@/lib/i18n/dynamic';
+import { NOTIFICATIONS_KEY, NOTIFICATION_COUNT_KEY } from '@/lib/notifications';
 
 export default function NotificationsPage() {
-  const { data, isLoading, mutate } = useSWR<any[]>('/notifications', fetcher);
+  const { data, isLoading, mutate } = useSWR<any[]>(NOTIFICATIONS_KEY, fetcher, { revalidateOnFocus: true });
 
   async function readAll() {
     await api.post('/notifications/read-all', {});
     mutate();
+    void globalMutate(NOTIFICATION_COUNT_KEY);
   }
 
   async function read(id: string) {
     await api.post(`/notifications/${id}/read`, {});
     mutate();
+    void globalMutate(NOTIFICATION_COUNT_KEY);
   }
 
   return (

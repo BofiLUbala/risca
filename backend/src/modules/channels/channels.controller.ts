@@ -1,7 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ChannelType, Role } from '@prisma/client';
 import { ChannelsService } from './channels.service';
-import { ChannelsGateway } from './channels.gateway';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -9,10 +8,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 @Controller('channels')
 @UseGuards(RolesGuard)
 export class ChannelsController {
-  constructor(
-    private channels: ChannelsService,
-    private gateway: ChannelsGateway,
-  ) {}
+  constructor(private channels: ChannelsService) {}
 
   @Get()
   myChannels(@CurrentUser() user: AuthUser) {
@@ -51,9 +47,8 @@ export class ChannelsController {
     @Body() body: { content: string; attachments?: string[] },
     @CurrentUser() user: AuthUser,
   ) {
-    const message = await this.channels.send(id, body, user);
-    this.gateway.server?.to(`channel:${id}`).emit('message:new', message);
-    return message;
+    // ChannelsService.send diffuse le message aux membres connectes.
+    return this.channels.send(id, body, user);
   }
 
   @Post(':id/read')

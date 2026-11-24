@@ -70,6 +70,27 @@ export class ChildrenService implements OnModuleInit {
   }
 
   /** Detection des doublons (section 2, probleme 5). */
+  /**
+   * Un enfant vient d'etre confie a un ambassadeur (affectation directe, fin du circuit de
+   * validation, transfert) : il le voit dans « Mes enfants » et doit en etre prevenu.
+   */
+  private async notifyAmbassadorAssigned(
+    ambassadorId: string,
+    child: { id: string; publicId: string; firstName: string },
+    actorId: string,
+  ) {
+    if (ambassadorId === actorId) return;
+    await this.notifications.notify({
+      userId: ambassadorId,
+      kind: NotificationKind.INFO,
+      title: 'Nouvel enfant sous votre responsabilité',
+      body: `${child.firstName} (${child.publicId}) vous est confié. Retrouvez son dossier dans « Mes enfants ».`,
+      link: `/enfants/${child.id}`,
+      sensitive: true,
+      metadata: { childId: child.id, type: 'CHILD_ASSIGNED' },
+    });
+  }
+
   async findPotentialDuplicates(params: {
     firstName: string;
     lastName: string;
@@ -597,6 +618,7 @@ export class ChildrenService implements OnModuleInit {
         await this.prisma.childAssignment.create({
           data: { childId: id, ambassadorId, active: true, assignedById: user.id },
         });
+        await this.notifyAmbassadorAssigned(ambassadorId, child, user.id);
       }
     }
 
@@ -847,6 +869,21 @@ export class ChildrenService implements OnModuleInit {
     if (!ambassador || ambassador.role !== Role.AMBASSADOR) {
       throw new BadRequestException('Ambassadeur introuvable');
     }
+    const child = await this.prisma.child.findUnique({
+      where: { id },
+      select: { id: true, publicId: true, firstName: true, orphanageId: true },
+    });
+    if (!child) throw new NotFoundException('Enfant introuvable');
+
+    const previous = await this.prisma.childAssignment.findMany({
+      where: { childId: id, active: true },
+      select: { id: true, ambassadorId: true },
+    });
+    // Meme ambassadeur deja seul assigne : rien ne change, on ne le previent pas une seconde fois.
+    const same = previous.find((p) => p.ambassadorId === ambassadorId);
+    if (same && previous.length === 1) {
+      return this.prisma.childAssignment.findUnique({ where: { id: same.id } });
+    }
 
     await this.prisma.childAssignment.updateMany({
       where: { childId: id, active: true },
@@ -856,6 +893,27 @@ export class ChildrenService implements OnModuleInit {
     const assignment = await this.prisma.childAssignment.create({
       data: { childId: id, ambassadorId, active: true, assignedById: user.id },
     });
+
+    // L'ambassadeur doit aussi etre rattache a la structure de l'enfant : sans ce lien, les
+    // demandes de decaissement de la structure et ses canaux ne lui parviennent pas.
+    await this.prisma.orphanageAmbassador.upsert({
+      where: { orphanageId_ambassadorId: { orphanageId: child.orphanageId, ambassadorId } },
+      update: {},
+      create: { orphanageId: child.orphanageId, ambassadorId, isPrimary: false },
+    });
+
+    await this.notifyAmbassadorAssigned(ambassadorId, child, user.id);
+    const removed = [...new Set(previous.map((p) => p.ambassadorId))].filter((a) => a !== ambassadorId && a !== user.id);
+    if (removed.length) {
+      await this.notifications.notifyMany(removed, {
+        kind: NotificationKind.INFO,
+        title: 'Un dossier ne vous est plus confié',
+        body: `Le suivi de ${child.firstName} (${child.publicId}) passe à un autre ambassadeur.`,
+        link: '/enfants',
+        sensitive: true,
+        metadata: { childId: id },
+      });
+    }
 
     await this.prisma.timelineEvent.create({
       data: {
@@ -902,6 +960,28 @@ export class ChildrenService implements OnModuleInit {
       },
     });
 
+    // Le chef regional (ou national) valide le transfert : il doit le voir arriver.
+    const deciders = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        id: { not: user.id },
+        OR: [
+          { role: Role.REGIONAL_MANAGER, provinceId: target.provinceId },
+          { role: Role.NATIONAL_MANAGER, countryId: target.countryId },
+        ],
+      },
+      select: { id: true },
+    });
+    const watchers = await this.notifications.supervisorsOfOrphanage(child.orphanageId, user.id);
+    await this.notifications.notifyMany([...deciders.map((d) => d.id), ...watchers], {
+      kind: NotificationKind.VALIDATION_REQUEST,
+      title: 'Demande de transfert d’enfant',
+      body: `${child.firstName} (${child.publicId}) : transfert demandé vers ${target.name}.`,
+      link: `/enfants/${id}`,
+      sensitive: true,
+      metadata: { childId: id, transferId: transfer.id },
+    });
+
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,
@@ -939,6 +1019,10 @@ export class ChildrenService implements OnModuleInit {
 
     // Le nouvel ambassadeur principal reprend le dossier
     const primary = to.ambassadorLinks.find((l) => l.isPrimary) ?? to.ambassadorLinks[0];
+    const before = await this.prisma.childAssignment.findMany({
+      where: { childId: transfer.childId, active: true },
+      select: { ambassadorId: true },
+    });
     if (primary) {
       await this.prisma.childAssignment.updateMany({
         where: { childId: transfer.childId, active: true },
@@ -969,6 +1053,31 @@ export class ChildrenService implements OnModuleInit {
       where: { id: transferId },
       data: { status: 'COMPLETED', approvedById: user.id, completedAt: new Date() },
     });
+
+    const moved = await this.prisma.child.findUnique({
+      where: { id: transfer.childId },
+      select: { id: true, publicId: true, firstName: true },
+    });
+    if (moved) {
+      if (primary) await this.notifyAmbassadorAssigned(primary.ambassadorId, moved, user.id);
+      const formerAmbassadors = before.map((b) => b.ambassadorId).filter((a) => a !== primary?.ambassadorId);
+      const told = new Set([
+        ...(await this.notifications.supervisorsOfOrphanage(transfer.fromOrphanageId, user.id)),
+        ...(await this.notifications.supervisorsOfOrphanage(transfer.toOrphanageId, user.id)),
+        ...formerAmbassadors,
+        ...(transfer.requestedById ? [transfer.requestedById] : []),
+      ]);
+      if (primary) told.delete(primary.ambassadorId);
+      told.delete(user.id);
+      await this.notifications.notifyMany([...told], {
+        kind: NotificationKind.VALIDATION_RESULT,
+        title: 'Transfert d’enfant effectué',
+        body: `${moved.firstName} (${moved.publicId}) : ${from.name} → ${to.name}.`,
+        link: `/enfants/${moved.id}`,
+        sensitive: true,
+        metadata: { childId: moved.id, transferId },
+      });
+    }
 
     await this.audit.log({
       actorId: user.id,

@@ -1,11 +1,14 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import {
   ApprovalKind,
+  ChildStatus,
   LabelStatus,
   LedgerAccountKind,
+  NotificationKind,
   OrphanageStatus,
   Role,
 } from '@prisma/client';
+import { NotificationsService } from '../../common/services/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ScopeService } from '../../common/services/scope.service';
 import { AuditService } from '../../common/services/audit.service';
@@ -36,6 +39,7 @@ export class OrphanagesService implements OnModuleInit {
     private scope: ScopeService,
     private audit: AuditService,
     private approvals: ApprovalsService,
+    private notifications: NotificationsService,
   ) {}
 
   /** La modification de fiche validee est appliquee des la derniere approbation. */
@@ -549,24 +553,83 @@ export class OrphanagesService implements OnModuleInit {
         data: { isPrimary: false },
       });
     }
+    const orphanage = await this.prisma.orphanage.findUnique({ where: { id }, select: { id: true, name: true } });
+    if (!orphanage) throw new NotFoundException('Orphelinat introuvable');
+    const wasLinked = await this.prisma.orphanageAmbassador.findUnique({
+      where: { orphanageId_ambassadorId: { orphanageId: id, ambassadorId: dto.ambassadorId } },
+      select: { id: true, isPrimary: true },
+    });
     const link = await this.prisma.orphanageAmbassador.upsert({
       where: { orphanageId_ambassadorId: { orphanageId: id, ambassadorId: dto.ambassadorId } },
       update: { isPrimary: dto.isPrimary ?? false },
       create: { orphanageId: id, ambassadorId: dto.ambassadorId, isPrimary: dto.isPrimary ?? false },
     });
+
+    // Les enfants suivis de la structure qui n'ont encore aucun ambassadeur sont confies a
+    // l'ambassadeur principal (ou au seul ambassadeur de la structure). Sans cela le
+    // rattachement restait invisible : « Mes enfants » et le tableau de bord ne comptent que
+    // les affectations d'enfants, pas les liens avec une structure.
+    const linkCount = await this.prisma.orphanageAmbassador.count({ where: { orphanageId: id } });
+    let assignedChildren = 0;
+    if (link.isPrimary || linkCount === 1) {
+      const orphans = await this.prisma.child.findMany({
+        where: {
+          orphanageId: id,
+          status: { in: [ChildStatus.ACTIVE, ChildStatus.AFTERCARE] },
+          assignments: { none: { active: true } },
+        },
+        select: { id: true },
+      });
+      if (orphans.length) {
+        const res = await this.prisma.childAssignment.createMany({
+          data: orphans.map((c) => ({ childId: c.id, ambassadorId: dto.ambassadorId, active: true, assignedById: user.id })),
+        });
+        assignedChildren = res.count;
+      }
+    }
+
+    const becamePrimary = link.isPrimary && !wasLinked?.isPrimary;
+    if (dto.ambassadorId !== user.id && (!wasLinked || becamePrimary || assignedChildren)) {
+      const parts = [
+        link.isPrimary
+          ? `Vous êtes l’ambassadeur principal de ${orphanage.name}.`
+          : `Vous êtes rattaché à ${orphanage.name}.`,
+      ];
+      if (assignedChildren) parts.push(`${assignedChildren} enfant(s) vous sont confiés : retrouvez-les dans « Mes enfants ».`);
+      await this.notifications.notify({
+        userId: dto.ambassadorId,
+        kind: NotificationKind.INFO,
+        title: 'Nouvelle structure sous votre responsabilité',
+        body: parts.join(' '),
+        link: assignedChildren ? '/enfants' : `/orphelinats/${id}`,
+        metadata: { orphanageId: id, assignedChildren, type: 'ORPHANAGE_LINKED' },
+      });
+    }
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,
       action: 'ORPHANAGE_AMBASSADOR_LINKED',
       entityType: 'Orphanage',
       entityId: id,
-      metadata: { ambassadorId: dto.ambassadorId, isPrimary: dto.isPrimary ?? false },
+      metadata: { ambassadorId: dto.ambassadorId, isPrimary: dto.isPrimary ?? false, assignedChildren },
     });
-    return link;
+    return { ...link, assignedChildren };
   }
 
   async unlinkAmbassador(id: string, ambassadorId: string, user: AuthUser) {
-    await this.prisma.orphanageAmbassador.deleteMany({ where: { orphanageId: id, ambassadorId } });
+    this.scope.assertCanWrite(user);
+    const res = await this.prisma.orphanageAmbassador.deleteMany({ where: { orphanageId: id, ambassadorId } });
+    if (res.count && ambassadorId !== user.id) {
+      const orphanage = await this.prisma.orphanage.findUnique({ where: { id }, select: { name: true } });
+      await this.notifications.notify({
+        userId: ambassadorId,
+        kind: NotificationKind.INFO,
+        title: 'Rattachement retiré',
+        body: `Vous n’êtes plus rattaché à ${orphanage?.name ?? 'cette structure'}.`,
+        link: '/orphelinats',
+        metadata: { orphanageId: id, type: 'ORPHANAGE_UNLINKED' },
+      });
+    }
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,
