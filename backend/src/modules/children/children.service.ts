@@ -849,6 +849,15 @@ export class ChildrenService implements OnModuleInit {
       },
     });
 
+    // Réunification, adoption, sortie… : la chaîne de supervision de la structure est prévenue.
+    await this.notifySupervisors(
+      child.orphanageId,
+      id,
+      'Statut d’un enfant modifié',
+      `${child.firstName} (${child.publicId}) : ${child.status} → ${status}${reason ? ` · ${reason}` : ''}`,
+      user.id,
+    );
+
     await this.audit.log({
       actorId: user.id,
       actorRole: user.role,

@@ -208,6 +208,20 @@ describe('Ambassadeur : enfants et structures confies', () => {
     expect(notifications.notifyMany).toHaveBeenCalledWith(['ancien'], expect.objectContaining({ title: 'Un dossier ne vous est plus confié' }));
   });
 
+  it('changer le statut d’un enfant previent la chaine de supervision', async () => {
+    prisma.child.findUnique.mockResolvedValue({ id: 'enf1', publicId: 'CD-0001', firstName: 'Amani', orphanageId: 'orph1', status: 'ACTIVE' });
+    prisma.child.update = jest.fn().mockResolvedValue({ id: 'enf1', status: 'REUNIFIED' });
+    notifications.supervisorsOfOrphanage = jest.fn().mockResolvedValue(['chef', 'amb']);
+    const scopeWithOwner = { assertCanWrite: jest.fn(), assertAmbassadorOwnsChild: jest.fn() } as any;
+    const service = new ChildrenService(prisma, scopeWithOwner, audit, {} as any, {} as any, notifications);
+    await service.changeStatus('enf1', 'REUNIFIED' as any, 'Famille retrouvée', manager);
+    expect(notifications.supervisorsOfOrphanage).toHaveBeenCalledWith('orph1', 'chef-reg');
+    expect(notifications.notifyMany).toHaveBeenCalledWith(
+      ['chef', 'amb'],
+      expect.objectContaining({ title: 'Statut d’un enfant modifié', link: '/enfants/enf1', sensitive: true }),
+    );
+  });
+
   it('reaffecter le meme ambassadeur ne cree rien et ne previent pas deux fois', async () => {
     prisma.childAssignment.findMany.mockResolvedValue([{ id: 'a0', ambassadorId: 'amb' }]);
     const service = new ChildrenService(prisma, scope, audit, {} as any, {} as any, notifications);

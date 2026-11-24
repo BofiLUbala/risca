@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/Badge';
 import { PageLoading } from '@/components/ui/Loading';
 import { Tabs } from '@/components/child/Tabs';
 import { OrphanageTabs } from '@/components/orphanage/OrphanageTabs';
+import { EditOrphanage } from '@/components/orphanage/EditOrphanage';
 import { t, intlLocale, geoName } from '@/lib/i18n';
 import { Tr } from '@/lib/i18n/dynamic';
 
@@ -85,6 +86,14 @@ export default function OrphanageDetailPage({ params }: { params: Promise<{ id: 
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <EditOrphanage
+              key={o.updatedAt ?? o.id}
+              orphanage={o}
+              onDone={(m) => {
+                setMsg(m);
+                void mutate();
+              }}
+            />
             {isAdmin && o.status !== 'APPROVED' ? (
               <button onClick={() => act('approve')} className="btn-primary">
                 <Check className="h-4 w-4" />

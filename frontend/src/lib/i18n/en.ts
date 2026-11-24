@@ -1078,6 +1078,7 @@ export const EN: Record<string, string> = {
   "Dossiers à finaliser": "Files to finalize",
   "{v0} en validation": "{v0} in validation",
   "Solde disponible": "Available balance",
+  "Structure {s} · enfants {c} · projets {p}": "Facility {s} · children {c} · projects {p}",
   "Justificatifs attendus": "Supporting documents expected",
   "Mes dossiers": "My files",
   "Brouillons": "Drafts",

@@ -16,6 +16,8 @@ import { AssignAmbassador } from '@/components/child/AssignAmbassador';
 import { ConsentManager } from '@/components/child/ConsentManager';
 import { TransferChild } from '@/components/child/TransferChild';
 import { VersionHistory } from '@/components/child/VersionHistory';
+import { EditChild } from '@/components/child/EditChild';
+import { ChangeChildStatus } from '@/components/child/ChangeChildStatus';
 import { date, money } from '@/lib/format';
 import { t, geoName } from '@/lib/i18n';
 import { Tr } from '@/lib/i18n/dynamic';
@@ -115,6 +117,15 @@ export default function ChildDetailPage({ params }: { params: Promise<{ id: stri
             transfers={child.transfers}
             onDone={() => mutate()}
           />
+          <EditChild
+            key={child.updatedAt ?? child.id}
+            child={child}
+            onDone={(m) => {
+              setMsg(m);
+              void mutate();
+            }}
+          />
+          <ChangeChildStatus childId={id} current={child.status} onDone={() => mutate()} />
           <Link href={`/enfants/${id}/mise-a-jour`} className="btn-outline">
             <Plus className="h-4 w-4" />
             {t("Mise à jour")}

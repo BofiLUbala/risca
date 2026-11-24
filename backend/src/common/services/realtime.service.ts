@@ -47,6 +47,25 @@ export class RealtimeService {
     }
   }
 
+  private dataChangedTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Des données ont changé : les tableaux de bord ouverts se relisent. Regroupé sur 1,5 s
+   * pour qu'une rafale d'écritures ne déclenche qu'une relecture.
+   */
+  signalDataChanged() {
+    if (!this.server || this.dataChangedTimer) return;
+    this.dataChangedTimer = setTimeout(() => {
+      this.dataChangedTimer = null;
+      try {
+        this.server?.emit('dashboard:changed', { at: new Date().toISOString() });
+      } catch {
+        /* sans conséquence */
+      }
+    }, 1500);
+    this.dataChangedTimer.unref?.();
+  }
+
   emitToUsers(userIds: string[], event: string, payload: unknown) {
     this.emit(userIds.filter(Boolean).map(RealtimeService.userRoom), event, payload);
   }

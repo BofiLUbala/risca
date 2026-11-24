@@ -1,6 +1,9 @@
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import useSWR from 'swr';
+import { useCallback, useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { getSocket } from '../../src/lib/socket';
 import { fetcher } from '../../src/lib/api';
 import { ROLE_LABEL, useAuth } from '../../src/lib/auth';
 import { Avatar, Hero, Loading } from '../../src/components/ui';
@@ -15,7 +18,33 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function HomeScreen() {
   const { user } = useAuth();
-  const { data, isLoading, mutate, isValidating } = useSWR<any>('/dashboard', fetcher);
+  const { data, isLoading, mutate, isValidating } = useSWR<any>('/dashboard', fetcher, { refreshInterval: 60000 });
+
+  // Tableau de bord en temps réel : relu au retour sur l’onglet, dès qu’une donnée change dans
+  // le réseau (`dashboard:changed`) et dès qu’une notification arrive pour la personne.
+  useFocusEffect(
+    useCallback(() => {
+      void mutate();
+    }, [mutate]),
+  );
+  useEffect(() => {
+    let alive = true;
+    let off = () => {};
+    const refresh = () => void mutate();
+    getSocket().then((socket) => {
+      if (!alive) return;
+      socket.on('dashboard:changed', refresh);
+      socket.on('notification:new', refresh);
+      off = () => {
+        socket.off('dashboard:changed', refresh);
+        socket.off('notification:new', refresh);
+      };
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [mutate]);
 
   return (
     <SafeAreaView style={s.safe} edges={[]}>

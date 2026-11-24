@@ -6,7 +6,7 @@ import { Bell, Globe2, Menu, Search } from 'lucide-react';
 import useSWR, { mutate as globalMutate } from 'swr';
 import { fetcher } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
-import { NOTIFICATIONS_KEY, NOTIFICATION_COUNT_KEY } from '@/lib/notifications';
+import { DASHBOARD_KEY, NOTIFICATIONS_KEY, NOTIFICATION_COUNT_KEY } from '@/lib/notifications';
 import { useAuth } from '@/lib/auth-context';
 import { ROLE_LABEL } from '@/lib/roles';
 import { Avatar } from '@/components/ui/Avatar';
@@ -74,12 +74,20 @@ export function Topbar({ title, onMenu }: { title?: string; onMenu: () => void }
     const onNew = () => {
       void globalMutate(NOTIFICATION_COUNT_KEY);
       void globalMutate(NOTIFICATIONS_KEY);
+      // Une notification signale presque toujours un chiffre qui a bougé (dossier confié,
+      // validation attendue, don reçu…) : le tableau de bord ouvert se relit aussitôt.
+      void globalMutate(DASHBOARD_KEY);
     };
+    // Toute écriture réussie dans le réseau (dossier, don, décaissement…) : le tableau de bord
+    // ouvert se relit, sans attendre son intervalle de 60 s.
+    const onDataChanged = () => void globalMutate(DASHBOARD_KEY);
     socket.on('notification:new', onNew);
+    socket.on('dashboard:changed', onDataChanged);
     // Au retour du réseau, les notifications arrivées pendant la coupure sont relues.
     socket.on('connect', onNew);
     return () => {
       socket.off('notification:new', onNew);
+      socket.off('dashboard:changed', onDataChanged);
       socket.off('connect', onNew);
     };
   }, [user?.id]);

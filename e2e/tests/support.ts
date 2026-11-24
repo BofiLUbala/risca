@@ -131,6 +131,23 @@ export function watch(page: Page): PageFindings {
   return f;
 }
 
+/**
+ * Première étape de la connexion : « Activez les notifications ». Le navigateur de test refuse la
+ * demande ; l'écran propose alors « Continuer sans », comme à un utilisateur qui refuse.
+ */
+export async function passNotificationGate(page: Page, form: string) {
+  const formEl = page.locator(form);
+  const enable = page.getByRole('button', { name: 'Activer les notifications' });
+  const skip = page.getByRole('button', { name: 'Continuer sans' });
+  await expect(formEl.or(enable).or(skip).first()).toBeVisible({ timeout: 90_000 });
+  if (await enable.isVisible().catch(() => false)) {
+    await enable.click();
+    await expect(formEl.or(skip).first()).toBeVisible({ timeout: 30_000 });
+  }
+  if (await skip.isVisible().catch(() => false)) await skip.click();
+  await expect(formEl).toBeVisible({ timeout: 30_000 });
+}
+
 /** Laisse la page se stabiliser : réseau calme, puis plus d'indicateur de chargement. */
 export async function settle(page: Page) {
   await page.waitForLoadState('domcontentloaded');

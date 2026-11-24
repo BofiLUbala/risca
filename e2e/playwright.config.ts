@@ -34,14 +34,20 @@ export default defineConfig({
     {
       name: 'desktop-1440',
       dependencies: ['setup'],
-      testIgnore: /auth\.setup\.ts|expo-web\.spec\.ts/,
+      testIgnore: /auth\.setup\.ts|expo-web\.spec\.ts|dashboards-live\.spec\.ts|actions-ui\.spec\.ts/,
       use: { viewport: { width: 1440, height: 900 } },
     },
     {
       name: 'mobile-390',
       dependencies: ['setup'],
-      testIgnore: /auth\.setup\.ts|expo-web\.spec\.ts/,
+      testIgnore: /auth\.setup\.ts|expo-web\.spec\.ts|dashboards-live\.spec\.ts|actions-ui\.spec\.ts/,
       use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
+    },
+    {
+      // Les 12 tableaux de bord ouverts en même temps pendant qu'une suite de cas fait circuler les données.
+      name: 'dashboards-live',
+      testMatch: /dashboards-live\.spec\.ts|actions-ui\.spec\.ts/,
+      use: { viewport: { width: 1280, height: 900 } },
     },
     {
       // Application mobile Expo, version web (repli quand l'app n'est pas installée dans l'émulateur)

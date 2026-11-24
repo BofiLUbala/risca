@@ -42,8 +42,23 @@ for (const r of ROLES) {
   test(`EXPO ${r.role} : connexion et onglets`, async ({ page }, info) => {
     const f = watch(page);
     await page.goto(`${EXPO}/connexion`, { waitUntil: 'domcontentloaded' });
+    // Première étape de l'application : « Activez les notifications ». Le navigateur de test ne
+    // les accorde pas ; on poursuit comme un utilisateur qui choisit « Continuer sans ».
+    const email = page.getByPlaceholder('vous@exemple.org');
+    const skip = page.getByText('Continuer sans', { exact: true });
+    const enable = page.getByText('Activer les notifications', { exact: true });
+    await expect(email.or(skip).or(enable).first()).toBeVisible({ timeout: 60_000 });
+    if (await enable.isVisible().catch(() => false)) {
+      // Le navigateur de test refuse la demande : l'écran passe à « bloquées » et propose « Continuer sans ».
+      await enable.click();
+      await expect(email.or(skip).first()).toBeVisible({ timeout: 30_000 });
+    }
+    if (await skip.isVisible().catch(() => false)) {
+      await shot(page, r.role, '00-notifications');
+      await skip.click();
+    }
     await page.getByPlaceholder('vous@exemple.org').fill(r.email);
-    await page.getByPlaceholder('........').fill(PASSWORD);
+    await page.getByRole('textbox', { name: 'Mot de passe' }).fill(PASSWORD);
     await shot(page, r.role, '00-connexion');
     await page.getByText('Se connecter', { exact: true }).last().click();
     await page.waitForURL((u) => !u.pathname.startsWith('/connexion'), { timeout: 60_000 });

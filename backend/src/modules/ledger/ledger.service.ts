@@ -128,6 +128,41 @@ export class LedgerService {
     return this.linkedBalance(LedgerAccountKind.ORPHANAGE, { orphanageId });
   }
 
+  /**
+   * Fonds disponibles pour une structure : son fonds général, plus les fonds de ses enfants et
+   * de ses projets. Les dons sont presque toujours affectés à un enfant ou à un projet ; le seul
+   * fonds général laissait le tableau de bord du chef d'orphelinat à 0 alors que des fonds
+   * attendaient ses demandes de décaissement.
+   */
+  async orphanageFunds(orphanageId: string) {
+    const [structure, children, projects] = await Promise.all([
+      this.prisma.ledgerAccount.aggregate({
+        where: { kind: LedgerAccountKind.ORPHANAGE, orphanageId },
+        _sum: { balance: true },
+      }),
+      this.prisma.ledgerAccount.aggregate({
+        where: { kind: LedgerAccountKind.CHILD, child: { orphanageId } },
+        _sum: { balance: true },
+        _count: { _all: true },
+      }),
+      this.prisma.ledgerAccount.aggregate({
+        where: { kind: LedgerAccountKind.PROJECT, project: { orphanageId } },
+        _sum: { balance: true },
+      }),
+    ]);
+    const s = structure._sum.balance ?? 0;
+    const c = children._sum.balance ?? 0;
+    const p = projects._sum.balance ?? 0;
+    return {
+      balance: s + c + p,
+      currency: 'USD',
+      structure: s,
+      children: c,
+      projects: p,
+      childAccounts: children._count._all,
+    };
+  }
+
   async entries(accountId: string, take = 100, skip = 0) {
     const [items, total] = await Promise.all([
       this.prisma.ledgerEntry.findMany({

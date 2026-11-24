@@ -47,6 +47,45 @@ export default function TemplatesPage() {
     }
   }
 
+  const slugKey = (label: string) =>
+    label
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
+  /** Pays sans modèle : on le crée, puis on y ajoute les sections. */
+  async function createTemplate() {
+    const country = countries?.find((c) => c.id === countryId);
+    const name = await promptDialog(t("Nom du modèle ?"), t("Dossier enfant {v0}", { v0: country?.iso2 ?? '' }).trim());
+    if (!name) return;
+    setError(null);
+    try {
+      await api.post('/templates', { countryId, name });
+      mutate();
+    } catch (e: any) {
+      setError(e?.message ?? t("Création impossible"));
+    }
+  }
+
+  async function addSection() {
+    const labelFr = await promptDialog(t("Titre de la section (francais) ?"));
+    if (!labelFr) return;
+    setError(null);
+    try {
+      await api.post(`/templates/${template.id}/sections`, {
+        key: slugKey(labelFr),
+        labelFr,
+        labelEn: labelFr,
+        order: (template.sections?.length ?? 0) + 1,
+      });
+      mutate();
+    } catch (e: any) {
+      setError(e?.message ?? t("Ajout impossible"));
+    }
+  }
+
   async function removeField(fieldId: string) {
     if (!await confirmDialog(t("Supprimer ce champ du modele ?"))) return;
     await api.del(`/templates/fields/${fieldId}`);
@@ -79,13 +118,25 @@ export default function TemplatesPage() {
       ) : isLoading ? (
         <SkeletonList rows={4} />
       ) : !template ? (
-        <div className="card card-pad text-sm text-ink-500">{t("Aucun modele pour ce pays.")}</div>
+        <div className="card card-pad flex flex-wrap items-center justify-between gap-3 text-sm text-ink-500">
+          <span>{t("Aucun modele pour ce pays.")}</span>
+          <button type="button" onClick={createTemplate} className="btn-primary">
+            <Plus className="h-4 w-4" />
+            {t("Créer le modèle")}
+          </button>
+        </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-ink-500">
-            {template.name}{' '}{t("· version")}{' '}{template.version} &middot; {template.sections.length}{' '}
-            {t("sections")}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-500">
+              {template.name}{' '}{t("· version")}{' '}{template.version} &middot; {template.sections.length}{' '}
+              {t("sections")}
+            </p>
+            <button type="button" onClick={addSection} className="btn-outline">
+              <Plus className="h-4 w-4" />
+              {t("Ajouter une section")}
+            </button>
+          </div>
 
           {template.sections.map((s: any) => (
             <section key={s.id} className="card card-pad">

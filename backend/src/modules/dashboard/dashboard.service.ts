@@ -442,7 +442,8 @@ export class DashboardService {
         this.prisma.project.count({ where: { orphanageId } }),
       ]);
 
-    const balance = await this.ledger.orphanageBalance(orphanageId);
+    // Fonds disponibles : structure + enfants + projets (les dons sont affectés à un enfant ou un projet).
+    const balance = await this.ledger.orphanageFunds(orphanageId);
     const overdue = await this.timeline.overdueUpdates(user);
 
     const disbursements = await this.prisma.disbursementRequest.findMany({

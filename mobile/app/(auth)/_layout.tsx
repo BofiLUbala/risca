@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { Button } from '../../src/components/ui';
@@ -67,7 +67,10 @@ export default function AuthLayout() {
                 {t("Les notifications sont bloquées. Ouvrez les réglages du téléphone, rubrique Notifications de RISAC, puis autorisez-les.")}
               </Text>
             </View>
-            <Button title={t("Ouvrir les réglages")} onPress={() => void Linking.openSettings()} />
+            {/* Les réglages système n'existent que sur téléphone : sur la version web, Linking n'a pas openSettings. */}
+            {Platform.OS !== 'web' && typeof Linking.openSettings === 'function' && (
+              <Button title={t("Ouvrir les réglages")} onPress={() => void Linking.openSettings().catch(() => undefined)} />
+            )}
             <Button title={t("J’ai autorisé")} variant="outline" onPress={enable} loading={busy} />
             <Button title={t("Continuer sans")} variant="ghost" onPress={() => setState('ready')} />
           </>

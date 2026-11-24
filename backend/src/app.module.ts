@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ServeStaticModule } from '@nestjs/serve-static';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { DataChangedInterceptor } from './common/interceptors/data-changed.interceptor';
 import { MaintenanceGuard } from './common/guards/maintenance.guard';
 import { resolve } from 'path';
 import { PrismaModule } from './prisma/prisma.module';
@@ -67,6 +68,8 @@ import { HealthController } from './health.controller';
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Tableaux de bord en temps réel : signal « données changées » après chaque écriture réussie.
+    { provide: APP_INTERCEPTOR, useClass: DataChangedInterceptor },
     // Apres l'authentification : la maintenance doit connaitre le role appelant.
     { provide: APP_GUARD, useClass: MaintenanceGuard },
   ],

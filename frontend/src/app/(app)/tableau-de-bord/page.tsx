@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import { COLLAPSE_EVENT } from '@/components/dashboard/widgets';
 import { fetcher } from '@/lib/api';
+import { DASHBOARD_KEY } from '@/lib/notifications';
 import { useAuth } from '@/lib/auth-context';
 import { ROLE_LABEL } from '@/lib/roles';
 import { PageLoading } from '@/components/ui/Loading';
@@ -26,7 +27,8 @@ import { t, geoName } from '@/lib/i18n';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { data, isLoading } = useSWR<any>('/dashboard', fetcher, { refreshInterval: 60000 });
+  // Relu toutes les 60 s, au retour sur l’onglet, et aussitôt qu’une notification arrive (Topbar).
+  const { data, isLoading } = useSWR<any>(DASHBOARD_KEY, fetcher, { refreshInterval: 60000, revalidateOnFocus: true });
 
   if (isLoading || !data || !user) return <PageLoading />;
 

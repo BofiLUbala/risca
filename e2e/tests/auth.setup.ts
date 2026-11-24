@@ -1,7 +1,7 @@
 import { test as setup, expect } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { PASSWORD, ROLES, authFile, settle, watch } from './support';
+import { PASSWORD, ROLES, authFile, passNotificationGate, settle, watch } from './support';
 
 /**
  * Connexion réelle par le formulaire /connexion, rôle par rôle, comme un utilisateur.
@@ -11,6 +11,7 @@ for (const r of ROLES) {
   setup(`connexion ${r.role} (${r.email})`, async ({ page }, info) => {
     const f = watch(page);
     await page.goto('/connexion', { waitUntil: 'domcontentloaded' });
+    await passNotificationGate(page, '#email');
     // Attendre que React ait pris la main (gestionnaire attaché au bouton) : sinon le clic
     // envoie le formulaire HTML brut et la page se recharge sans connexion.
     await settle(page);

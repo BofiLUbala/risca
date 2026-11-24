@@ -5,3 +5,5 @@
  */
 export const NOTIFICATIONS_KEY = '/notifications';
 export const NOTIFICATION_COUNT_KEY = '/notifications/count';
+/** Données du tableau de bord du rôle (app/(app)/tableau-de-bord/page.tsx). */
+export const DASHBOARD_KEY = '/dashboard';

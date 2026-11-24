@@ -44,7 +44,21 @@ export function DirectorBoard({ data }: { data: any }) {
           tone="amber"
           icon={<FileCheck className="h-5 w-5" />}
         />
-        <Stat label={t("Solde disponible")} value={money(data.balance.balance)} tone="mint" icon={<Wallet className="h-5 w-5" />} />
+        <Stat
+          label={t("Solde disponible")}
+          value={money(data.balance.balance)}
+          hint={
+            data.balance.children !== undefined
+              ? t("Structure {s} · enfants {c} · projets {p}", {
+                  s: money(data.balance.structure),
+                  c: money(data.balance.children),
+                  p: money(data.balance.projects),
+                })
+              : undefined
+          }
+          tone="mint"
+          icon={<Wallet className="h-5 w-5" />}
+        />
         <Stat
           label={t("Justificatifs attendus")}
           value={num(data.disbursements.awaitingReceipts)}
